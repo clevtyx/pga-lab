@@ -1,0 +1,21 @@
+{
+  "name": "pga-lab-bot",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "sim": "tsx src/runSim.ts",
+    "sim:reactive": "tsx src/runSim.ts --mode reactive",
+    "sim:all-in": "tsx src/runSim.ts --mode all-in",
+    "sim:latency": "tsx src/runSim.ts --mode latency",
+    "sim:gas": "tsx src/runSim.ts --mode gas-advantage",
+    "typecheck": "tsc --noEmit"
+  },
+  "dependencies": {
+    "viem": "^2.30.0"
+  },
+  "devDependencies": {
+    "@types/node": "^22.0.0",
+    "tsx": "^4.19.0",
+    "typescript": "^5.7.0"
+  }
+}
