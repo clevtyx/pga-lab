@@ -61,6 +61,18 @@ contract PgaArbTest is Test {
         vm.stopPrank();
     }
 
+    /// @dev victim sells 'wethAmount' into poolB, making WETH cheaper on poolB vs poolA
+    function _victimSellsWethOnPoolB(uint256 wethAmount) internal {
+        weth.mint(victim, wethAmount);
+        (uint112 r0, uint112 r1,) = poolB.getReserves();
+        uint256 usdcOut = ArbMath.getAmountOut(wethAmount, r0, r1);
+
+        vm.startPrank(victim);
+        weth.transfer(address(poolB), wethAmount);
+        poolB.swap(0, usdcOut, victim, "");
+        vm.stopPrank();
+    }
+
     /// @dev Victim sells `usdcAmount` into poolA, making USDC cheaper on poolA vs poolB.
     function _victimSellsUsdcOnPoolA(uint256 usdcAmount) internal {
         usdc.mint(victim, usdcAmount);
@@ -70,6 +82,18 @@ contract PgaArbTest is Test {
         vm.startPrank(victim);
         usdc.transfer(address(poolA), usdcAmount);
         poolA.swap(wethOut, 0, victim, "");
+        vm.stopPrank();
+    }
+
+    /// @dev Victim sells `usdcAmount` into poolB, making USDC cheaper on poolB vs poolA
+    function _victimSellsUsdcOnPoolB(uint256 usdcAmount) internal {
+        usdc.mint(victim, usdcAmount);
+        (uint112 r0, uint112 r1,) = poolB.getReserves();
+        uint256 wethOut = ArbMath.getAmountOut(usdcAmount, r1, r0);
+
+        vm.startPrank(victim);
+        usdc.transfer(address(poolB), usdcAmount);
+        poolB.swap(wethOut, 0, victim, "");
         vm.stopPrank();
     }
 
@@ -126,7 +150,7 @@ contract PgaArbTest is Test {
         assertGe(pOpt, pHigh);
     }
 
-    function test_SimpleArb_WithPrefundedCapital() public {
+    function test_SimpleArb_WithPrefundedCapitalOnPoolA() public {
         _victimSellsWethOnPoolA(20e18);
 
         (uint112 r0A, uint112 r1A,) = poolA.getReserves();
@@ -145,6 +169,48 @@ contract PgaArbTest is Test {
 
         assertEq(profit, expectedProfit);
         assertEq(usdc.balanceOf(address(simpleArb)) - beforeBal, profit);
+    }
+
+    function test_SimpleArb_WithPrefundedCapitalOnPoolB() public {
+        _victimSellsWethOnPoolB(200e18);
+
+        (uint112 r0A, uint112 r1A,) = poolA.getReserves();
+        (uint112 r0B, uint112 r1B,) = poolB.getReserves();
+
+        // Profit token is USDC (token1): buy WETH on poolB, sell WETH on poolA
+        (bool buyOnPoolB, uint256 optUsdcIn, uint256 expectedProfit) = ArbMath.computeOptimalArb(r1B, r0B, r1A, r0A);
+        assertTrue(buyOnPoolB);
+        assertGt(expectedProfit, 0);
+
+        usdc.mint(address(simpleArb), optUsdcIn);
+        uint256 beforeBal = usdc.balanceOf(address(simpleArb));
+
+        vm.prank(bot1);
+        uint256 profit = simpleArb.executeArb(address(poolB), address(poolA), false, optUsdcIn, expectedProfit);
+
+        assertEq(profit, expectedProfit);
+        assertEq(usdc.balanceOf(address(simpleArb)) - beforeBal, profit);
+    }
+
+    function test_SimpleArb_ProfitInWETHOnPoolB() public {
+        _victimSellsUsdcOnPoolB(60_000e6);
+
+        (uint112 r0A, uint112 r1A,) = poolA.getReserves();
+        (uint112 r0B, uint112 r1B,) = poolB.getReserves();
+
+        // Profit token is WETH (token0): buy USDC on poolB, sell USDC on poolA.
+        (bool buyOnPoolB, uint256 optWethIn, uint256 expectedProfit) = ArbMath.computeOptimalArb(r0B, r1B, r0A, r1A);
+        assertTrue(buyOnPoolB);
+        assertGt(expectedProfit, 0);
+
+        weth.mint(address(simpleArb), optWethIn);
+        uint256 beforeBal = weth.balanceOf(address(simpleArb));
+
+        vm.prank(bot1);
+        uint256 profit = simpleArb.executeArb(address(poolB), address(poolA), true, optWethIn, expectedProfit);
+
+        assertEq(profit, expectedProfit);
+        assertEq(weth.balanceOf(address(simpleArb)) - beforeBal, profit);
     }
 
     function test_FlashArb_ZeroCapital_ProfitInUSDC() public {
